@@ -1,3 +1,4 @@
+import {backgammon,cardTable,animateBoard} from './tabletop.js'
 import {apiFetch,hasSession} from './connection.js'
 import * as voice from './voice.js'
 const $=s=>document.querySelector(s),app=$('#app'),dlg=$('#dialog'),esc=x=>String(x??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
@@ -28,13 +29,40 @@ const ranks=['2','3','4','5','6','7','8','9','10','J','Q','K','A'],suits=['♣',
 function gameUI(t){let g=t.game;if(!g)return '<p class="rules">'+esc(rules[t.choice])+'</p>'
  let active=g.players[g.turn]===state.me.id&&!g.result,html='<p><b>'+esc(g.result||(active?'Your turn':(t.members.find(m=>m.id===g.players[g.turn])?.name||'Player')+'’s turn'))+'</b></p>'
  if(g.type==='Chess'){const chars={K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟','.':''};html+='<div class="chess">'+g.board.b.map((p,i)=>'<button aria-label="'+('abcdefgh'[i%8])+(8-(i>>3))+' '+esc(p)+'" class="'+(((i%8+(i>>3))%2)?'dark ':'')+(sel.includes(i)?' chosen':'')+'" data-act="square" data-v="'+i+'" '+(active?'':'disabled')+'>'+chars[p]+'</button>').join('')+'</div>'}
- if(g.type==='Backgammon'){html+='<p>White / Black · Bar '+g.bar.join(' / ')+' · Off '+g.off.join(' / ')+'</p><div class="bgboard">'+[...Array.from({length:12},(_,i)=>23-i),...Array.from({length:12},(_,i)=>i)].map(i=>'<div class="point"><small>'+(i+1)+'</small><b>'+(g.b[i]?(g.b[i]>0?'○':'●')+Math.abs(g.b[i]):'·')+'</b></div>').join('')+'</div><p>'+esc(g.note)+'</p>';if(active)html+='<div class="actions">'+(g.dice.length?g.moves.map(m=>btn((m.f===-1?'Bar':m.f+1)+' → '+(m.to===24?'Off':m.to+1)+' ('+m.d+')','bg',m.f+','+m.d)).join(''):btn('Roll dice','roll'))+'</div>'}
- if(g.type==='Trex'){html+='<p>Scores by seat · '+g.scores.join(' / ')+'</p>';if(!g.contract&&active)html+='<div class="actions">'+['King of Hearts','Diamonds','Queens','Tricks','Trex'].filter(x=>!g.used.includes(x)).map(x=>btn(x,'contract',x)).join('')+'</div>';if(g.contract)html+='<p>'+esc(g.contract)+' · '+(g.contract==='Trex'?g.runs.map((run,i)=>suits[i]+' '+(run.length?ranks[run[0]]+'–'+ranks[run.at(-1)]:'—')).join(' · '):g.trick.map(k=>card(k.card)).join(' ')||'New trick')+'</p>';if(active&&g.contract==='Trex')html+=btn('Pass','pass');if(g.note)html+='<small>'+esc(g.note)+'</small>'}
- if(g.type==='Buraco'){html+='<p>Stock '+g.stockCount+' · Discard '+(g.waste.length?card(g.waste.at(-1))+' ('+g.waste.length+')':'empty')+'</p>';g.melds.forEach((p,i)=>{html+='<p>Team '+(i+1)+' · '+(p.map(m=>m.map(card).join(' ')).join(' / ')||'No runs')+'</p>'});if(active){if(g.phase==='draw')html+='<div class="actions">'+btn('Draw stock','draw','stock')+btn('Take discards','draw','waste')+'</div>';else html+='<div class="actions">'+btn('Lay run','meld','-1')+g.melds[g.turn%2].map((_,i)=>btn('Add to run '+(i+1),'meld',i)).join('')+btn('Discard','discard')+'</div>'}}
- if(g.counts){html+='<p class="meta">Cards by seat · '+g.counts.join(' / ')+'</p>';if(g.hand.length)html+='<div class="cards">'+g.hand.map(c=>btn(card(c),'card',c,(sel.includes(c)?'chosen ':'')+([1,2].includes(Math.floor(c%52/13))?'red':''))).join('')+'</div>'}return html+'<details><summary>House rules</summary><p class="rules">'+esc(rules[g.type])+'</p></details>'
+ if(g.type==='Backgammon')html+=backgammon(t,state.me.id,boardSource)
+ if(g.type==='Buraco'||g.type==='Trex')html+=cardTable(t,state.me.id,sel)
+ return html+'<details><summary>House rules</summary><p class="rules">'+esc(rules[g.type])+'</p></details>'
 }
-function room(t){let host=t.owner===state.me.id,inGame=t.game&&!t.game.result;return '<div class="sectionhead"><div><p class="meta">Coffeehouse table</p><h1 style="font-size:2.5rem">'+esc(t.name)+'</h1></div>'+btn('Leave table','leave')+'</div><div class="room"><section><div class="panel"><div class="row"><h2>'+esc(t.choice)+'</h2><span class="pill">'+games[t.choice]+'</span></div><p class="meta">Player seats · '+esc(t.players.map(id=>t.members.find(m=>m.id===id)?.name).join(', ')||'Empty')+'</p><div class="actions">'+(!inGame?btn(t.players.includes(state.me.id)?'Watch instead':'Take player seat','seat'):'')+(host?(inGame?btn('End game','end'):btn('Start game','start')+btn('Change game','choose')):'')+'</div><hr style="border:0;border-top:1px solid var(--line);margin:15px 0">'+gameUI(t)+'</div></section><aside><div class="panel"><div class="row"><h3>At the table</h3>'+btn('Invite','invite')+'</div><div class="members">'+t.members.map(m=>'<span class="pill">'+esc(m.name)+(m.id===t.owner?' · host':'')+(m.voice?' · voice':'')+'</span>').join('')+'</div><div class="actions">'+(voice.voiceOn()?btn(voice.muted()?'Unmute':'Mute','mute')+btn('Leave voice','off'):btn('Join voice','on','',''))+btn('Members','members')+'</div>'+t.wait.map(w=>'<div class="actions">'+esc(w.name)+' asks to join '+btn('I know them','approve',w.id)+btn('Decline','decline',w.id)+'</div>').join('')+'</div><div class="panel"><h3>Table chat</h3><div class="messages">'+(t.messages.map(m=>'<p><b>'+esc(m.name)+'</b> '+esc(m.text)+'</p>').join('')||'<p class="meta">Say hello to your table.</p>')+'</div><form id="chat" class="compose"><input name="text" aria-label="Message" maxlength="600" placeholder="Write a message…" required><button>Send</button></form></div></aside></div>'}
-function render(){let html=state.table?room(state.table):lobby();$('#profile').textContent=state.me?state.me.name:'Guest profile';if(html===lastHTML)return;lastHTML=html;const old=$('#chat input'),value=old?.value||'',focus=old&&document.activeElement===old;app.innerHTML=html;let input=$('#chat input');if(input){input.value=value;if(focus)input.focus();let el=$('.messages');el.scrollTop=el.scrollHeight}}
+function room(t){let host=t.owner===state.me.id,inGame=t.game&&!t.game.result;return '<div class="sectionhead"><div><p class="meta">Coffeehouse table</p><h1 style="font-size:2.5rem">'+esc(t.name)+'</h1></div>'+btn('Leave table','leave')+'</div><div class="room"><section><div class="panel"><div class="row"><h2>'+esc(t.choice)+'</h2><span class="pill">'+games[t.choice]+'</span></div><p class="meta">Player seats · '+esc(t.players.map(id=>t.members.find(m=>m.id===id)?.name).join(', ')||'Empty')+'</p><div class="actions">'+(!inGame?btn(t.players.includes(state.me.id)?'Watch instead':'Take player seat','seat'):'')+(host?(inGame?btn('End game','end'):btn('Start game','start')+btn('Change game','choose')):'')+'</div><hr style="border:0;border-top:1px solid var(--line);margin:15px 0">'+gameUI(t)+'</div></section><aside><div class="panel"><div class="row"><h3>At the table</h3>'+btn('Invite','invite')+'</div><div class="members">'+t.members.map(m=>'<span class="pill">'+esc(m.name)+(m.id===t.owner?' · host':'')+(m.voice?' · voice':'')+'</span>').join('')+'</div><div class="actions">'+(voice.voiceOn()?btn(voice.muted()?'Unmute':'Mute','mute')+btn('Leave voice','off'):btn('Join voice','on','',''))+btn('Members','members')+'</div>'+t.wait.map(w=>'<div class="actions">'+esc(w.name)+' asks to join '+btn('I know them','approve',w.id)+btn('Decline','decline',w.id)+'</div>').join('')+'</div></aside></div>'}
+let boardSource=null,previousTable=null,chatTable='',chatSignature=''
+function updateChat(t){
+ let dock=$('#chat-dock')
+ document.body.classList.toggle('seated',!!t)
+ if(!t){dock?.remove();chatTable='';chatSignature='';return}
+ if(!dock||chatTable!==t.id){
+  dock?.remove();dock=document.createElement('section');dock.id='chat-dock';dock.setAttribute('aria-label','Table chat')
+  dock.innerHTML='<div class="dock-inner"><b>Table chat</b><div class="messages" role="log" aria-live="polite"></div><form id="chat" class="compose"><input name="text" aria-label="Message" maxlength="600" placeholder="Write a message…" required><button>Send</button></form></div>'
+  document.body.append(dock);chatTable=t.id;chatSignature=''
+ }
+ const signature=JSON.stringify(t.messages)
+ if(signature===chatSignature)return
+ const messages=dock.querySelector('.messages'),atEnd=messages.scrollHeight-messages.scrollTop-messages.clientHeight<12
+ messages.innerHTML=t.messages.map(m=>'<p><b>'+esc(m.name)+'</b> '+esc(m.text)+'</p>').join('')||'<p class="meta">Say hello to your table.</p>'
+ if(atEnd||!chatSignature)messages.scrollTop=messages.scrollHeight
+ chatSignature=signature
+}
+function render(){
+ const t=state.table
+ if(t?.version!==previousTable?.version||t?.id!==previousTable?.id)boardSource=null
+ updateChat(t)
+ const html=t?room(t):lobby()
+ $('#profile').textContent=state.me?state.me.name:'Guest profile'
+ if(html!==lastHTML){app.innerHTML=html;lastHTML=html;animateBoard(previousTable,t,app)}
+ previousTable=t
+}
+function positionChat(){const v=window.visualViewport;if(v)document.documentElement.style.setProperty('--keyboard',Math.max(0,window.innerHeight-v.height-v.offsetTop)+'px')}
+window.visualViewport?.addEventListener('resize',positionChat)
+window.visualViewport?.addEventListener('scroll',positionChat)
 async function move(m){await post('move',{version:state.table.version,move:m});sel=[]}
 async function run(act,v){
  const t=state.table,g=t?.game
@@ -61,6 +89,13 @@ async function run(act,v){
  else if(['start','seat','approve','decline','end'].includes(act)){if(act==='end'&&!confirm('End this game for everyone?'))return;await post(act,{id:v})}
  else if(act==='square'){if(g.players[g.turn]!==state.me.id)return;let i=+v,p=g.board.b[i];if(p!=='.'&&(p===p.toUpperCase())===(g.turn===0)){sel=[i];return render()}if(!sel.length)return;if(g.board.b[sel[0]].toLowerCase()==='p'&&(i<8||i>=56))return modal('<h2>Promote pawn</h2>'+['Queen','Rook','Bishop','Knight'].map((k,n)=>btn(k,'prom',i+','+'qrbn'[n])).join(''));await move({from:sel[0],to:i})}
  else if(act==='prom'){let [i,p]=v.split(',');await move({from:sel[0],to:+i,prom:p});dlg.close()}
+ else if(act==='point'){
+ const i=Number(v),moves=g.moves||[],targets=moves.filter(m=>m.f===boardSource&&m.to===i)
+ if(targets.length>1)return modal('<h2>Choose a die</h2>'+targets.map(m=>btn('Use '+m.d,'diechoice',m.f+','+m.d)).join(''))
+ if(targets.length){await move({f:targets[0].f,d:targets[0].d});boardSource=null}
+ else{boardSource=boardSource===i?null:i;return render()}
+ }
+ else if(act==='diechoice'){let [f,d]=v.split(',').map(Number);await move({f,d});dlg.close();boardSource=null}
  else if(act==='roll')await move({roll:true})
  else if(act==='bg'){let [f,d]=v.split(',').map(Number);await move({f,d})}
  else if(act==='contract')await move({contract:v})
