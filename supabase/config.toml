@@ -1,0 +1,3 @@
+project_id = "qehwa-gerebis"
+[functions.cafe]
+verify_jwt = false

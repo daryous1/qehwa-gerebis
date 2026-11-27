@@ -1,0 +1,4 @@
+const prefix='qehwa:'+self.registration.scope+':', cache=prefix+'v1', files=['/','/style.css','/app.js','/voice.js','/connection.js','/config.js','/icon.svg','/hero.svg','/trex.svg','/buraco.svg','/backgammon.svg','/chess.svg','/manifest.webmanifest','/icon-192.png','/icon-512.png','/apple-touch-icon.png'].map(path=>new URL('.'+path,self.registration.scope).pathname)
+self.addEventListener('install',e=>e.waitUntil(caches.open(cache).then(c=>c.addAll(files)).then(()=>self.skipWaiting())))
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(prefix)&&k!==cache).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
+self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||!files.includes(u.pathname))return;e.respondWith(fetch(e.request).catch(()=>caches.match(u.pathname)))})
